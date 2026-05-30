@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'snake_game_page.dart';
+import 'features/game/presentation/pages/snake_game_page.dart';
 
 void main() {
   runApp(const SnakeApp());

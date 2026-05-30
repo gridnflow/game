@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:math';
 import 'package:flutter/material.dart';
-
-enum Direction { up, down, left, right }
+import '../../domain/entities/game_state.dart';
+import '../../domain/usecases/tick_game.dart';
+import '../../data/repositories/game_repository_impl.dart';
+import '../../../../core/constants/app_constants.dart';
 
 class SnakeGamePage extends StatefulWidget {
   const SnakeGamePage({super.key});
@@ -12,105 +13,61 @@ class SnakeGamePage extends StatefulWidget {
 }
 
 class _SnakeGamePageState extends State<SnakeGamePage> {
-  static const int gridSize = 20;
-  static const Duration tickRate = Duration(milliseconds: 180);
+  final _repository = GameRepositoryImpl();
+  late final TickGame _tickGame;
 
-  List<Point<int>> snake = [];
-  Point<int> food = const Point(0, 0);
-  Direction direction = Direction.right;
-  Direction nextDirection = Direction.right;
-  bool isGameOver = false;
-  int score = 0;
-  int bestScore = 0;
-  Timer? timer;
-
+  late GameState _gameState;
+  Direction _nextDirection = Direction.right;
+  Timer? _timer;
   Offset _swipeStart = Offset.zero;
 
   @override
   void initState() {
     super.initState();
+    _tickGame = TickGame(_repository);
     _startGame();
   }
 
   @override
   void dispose() {
-    timer?.cancel();
+    _timer?.cancel();
     super.dispose();
   }
 
   void _startGame() {
-    timer?.cancel();
-    snake = [
-      const Point(10, 10),
-      const Point(9, 10),
-      const Point(8, 10),
-    ];
-    direction = Direction.right;
-    nextDirection = Direction.right;
-    score = 0;
-    isGameOver = false;
-    _spawnFood();
-    timer = Timer.periodic(tickRate, (_) => _tick());
+    _timer?.cancel();
+    _gameState = _repository.startGame();
+    _nextDirection = Direction.right;
+    _restartTimer();
   }
 
-  void _spawnFood() {
-    final rand = Random();
-    Point<int> newFood;
-    do {
-      newFood = Point(rand.nextInt(gridSize), rand.nextInt(gridSize));
-    } while (snake.contains(newFood));
-    food = newFood;
+  void _restartTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(
+      Duration(milliseconds: AppConstants.tickRateForScore(_gameState.score)),
+      (_) => _tick(),
+    );
   }
 
   void _tick() {
+    final prevScore = _gameState.score;
     setState(() {
-      direction = nextDirection;
-
-      final head = snake.first;
-      final Point<int> newHead;
-      switch (direction) {
-        case Direction.up:
-          newHead = Point(head.x, head.y - 1);
-        case Direction.down:
-          newHead = Point(head.x, head.y + 1);
-        case Direction.left:
-          newHead = Point(head.x - 1, head.y);
-        case Direction.right:
-          newHead = Point(head.x + 1, head.y);
-      }
-
-      if (newHead.x < 0 ||
-          newHead.x >= gridSize ||
-          newHead.y < 0 ||
-          newHead.y >= gridSize ||
-          snake.contains(newHead)) {
-        _gameOver();
+      _gameState = _tickGame(_gameState, _nextDirection);
+      if (_gameState.isGameOver) {
+        _timer?.cancel();
+        _repository.saveBestScore(_gameState.score);
         return;
       }
-
-      snake.insert(0, newHead);
-
-      if (newHead == food) {
-        score++;
-        if (score > bestScore) bestScore = score;
-        _spawnFood();
-      } else {
-        snake.removeLast();
+      // Speed up when crossing a new 5-point level
+      if (_gameState.score != prevScore &&
+          _gameState.score % 5 == 0) {
+        _restartTimer();
       }
     });
   }
 
-  void _gameOver() {
-    timer?.cancel();
-    isGameOver = true;
-  }
-
   void _changeDirection(Direction newDir) {
-    if (newDir == Direction.up && direction == Direction.down) return;
-    if (newDir == Direction.down && direction == Direction.up) return;
-    if (newDir == Direction.left && direction == Direction.right) return;
-    if (newDir == Direction.right && direction == Direction.left) return;
-    nextDirection = newDir;
+    _nextDirection = newDir;
   }
 
   void _onPanStart(DragStartDetails details) {
@@ -154,11 +111,7 @@ class _SnakeGamePageState extends State<SnakeGamePage> {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(6),
                         child: CustomPaint(
-                          painter: _SnakePainter(
-                            snake: snake,
-                            food: food,
-                            gridSize: gridSize,
-                          ),
+                          painter: _SnakePainter(gameState: _gameState),
                         ),
                       ),
                     ),
@@ -184,7 +137,7 @@ class _SnakeGamePageState extends State<SnakeGamePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'SCORE: $score',
+                'SCORE: ${_gameState.score}',
                 style: const TextStyle(
                   color: Colors.greenAccent,
                   fontSize: 22,
@@ -193,7 +146,7 @@ class _SnakeGamePageState extends State<SnakeGamePage> {
                 ),
               ),
               Text(
-                'BEST: $bestScore',
+                'BEST: ${_gameState.bestScore}',
                 style: TextStyle(
                   color: Colors.greenAccent.withValues(alpha: 0.5),
                   fontSize: 13,
@@ -202,7 +155,7 @@ class _SnakeGamePageState extends State<SnakeGamePage> {
               ),
             ],
           ),
-          if (isGameOver)
+          if (_gameState.isGameOver)
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -220,7 +173,7 @@ class _SnakeGamePageState extends State<SnakeGamePage> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(
-                      border: Border.all(color: Colors.greenAccent.withValues(alpha: 1)),
+                      border: Border.all(color: Colors.greenAccent),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: const Text(
@@ -292,27 +245,20 @@ class _SnakeGamePageState extends State<SnakeGamePage> {
 }
 
 class _SnakePainter extends CustomPainter {
-  final List<Point<int>> snake;
-  final Point<int> food;
-  final int gridSize;
+  final GameState gameState;
 
-  const _SnakePainter({
-    required this.snake,
-    required this.food,
-    required this.gridSize,
-  });
+  const _SnakePainter({required this.gameState});
 
   @override
   void paint(Canvas canvas, Size size) {
+    const gridSize = AppConstants.gridSize;
     final cellSize = size.width / gridSize;
 
-    // Background
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = const Color(0xFF0F3460),
     );
 
-    // Grid lines
     final gridPaint = Paint()
       ..color = Colors.white.withValues(alpha: 0.04)
       ..strokeWidth = 0.5;
@@ -322,30 +268,34 @@ class _SnakePainter extends CustomPainter {
       canvas.drawLine(Offset(0, pos), Offset(size.width, pos), gridPaint);
     }
 
-    // Food
-    final foodRect = Rect.fromLTWH(
-      food.x * cellSize + cellSize * 0.15,
-      food.y * cellSize + cellSize * 0.15,
-      cellSize * 0.7,
-      cellSize * 0.7,
+    final food = gameState.food;
+    canvas.drawOval(
+      Rect.fromLTWH(
+        food.x * cellSize + cellSize * 0.15,
+        food.y * cellSize + cellSize * 0.15,
+        cellSize * 0.7,
+        cellSize * 0.7,
+      ),
+      Paint()..color = Colors.redAccent,
     );
-    canvas.drawOval(foodRect, Paint()..color = Colors.redAccent);
 
-    // Snake
+    final snake = gameState.snake;
     for (int i = 0; i < snake.length; i++) {
       final seg = snake[i];
       final t = 1 - i / snake.length;
       final color = Color.lerp(Colors.green.shade700, Colors.greenAccent, t)!;
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          seg.x * cellSize + 1,
-          seg.y * cellSize + 1,
-          cellSize - 2,
-          cellSize - 2,
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            seg.x * cellSize + 1,
+            seg.y * cellSize + 1,
+            cellSize - 2,
+            cellSize - 2,
+          ),
+          const Radius.circular(3),
         ),
-        const Radius.circular(3),
+        Paint()..color = color,
       );
-      canvas.drawRRect(rect, Paint()..color = color);
     }
   }
 

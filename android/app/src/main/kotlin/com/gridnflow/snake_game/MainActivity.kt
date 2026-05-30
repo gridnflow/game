@@ -1,4 +1,4 @@
-package com.example.snake_game
+package com.gridnflow.snake_game
 
 import io.flutter.embedding.android.FlutterActivity
 
