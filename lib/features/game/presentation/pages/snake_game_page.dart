@@ -6,14 +6,15 @@ import '../../data/repositories/game_repository_impl.dart';
 import '../../../../core/constants/app_constants.dart';
 
 class SnakeGamePage extends StatefulWidget {
-  const SnakeGamePage({super.key});
+  final GameRepositoryImpl repository;
+  const SnakeGamePage({super.key, required this.repository});
 
   @override
   State<SnakeGamePage> createState() => _SnakeGamePageState();
 }
 
 class _SnakeGamePageState extends State<SnakeGamePage> {
-  final _repository = GameRepositoryImpl();
+  late final GameRepositoryImpl _repository;
   late final TickGame _tickGame;
 
   late GameState _gameState;
@@ -24,6 +25,7 @@ class _SnakeGamePageState extends State<SnakeGamePage> {
   @override
   void initState() {
     super.initState();
+    _repository = widget.repository;
     _tickGame = TickGame(_repository);
     _startGame();
   }

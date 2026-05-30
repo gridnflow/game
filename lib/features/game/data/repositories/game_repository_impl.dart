@@ -1,10 +1,18 @@
 import 'dart:math';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/entities/game_state.dart';
 import '../../domain/repositories/game_repository.dart';
 import '../../../../core/constants/app_constants.dart';
 
 class GameRepositoryImpl implements GameRepository {
+  static const _bestScoreKey = 'best_score';
+
   int _bestScore = 0;
+
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    _bestScore = prefs.getInt(_bestScoreKey) ?? 0;
+  }
 
   @override
   GameState startGame() {
@@ -33,7 +41,11 @@ class GameRepositoryImpl implements GameRepository {
 
   @override
   Future<void> saveBestScore(int score) async {
-    if (score > _bestScore) _bestScore = score;
+    if (score > _bestScore) {
+      _bestScore = score;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_bestScoreKey, _bestScore);
+    }
   }
 
   Point<int> _spawnFood(List<Point<int>> snake) {

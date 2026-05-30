@@ -1,19 +1,24 @@
 import 'package:flutter/material.dart';
+import 'features/game/data/repositories/game_repository_impl.dart';
 import 'features/game/presentation/pages/snake_game_page.dart';
 
-void main() {
-  runApp(const SnakeApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final repository = GameRepositoryImpl();
+  await repository.init();
+  runApp(SnakeApp(repository: repository));
 }
 
 class SnakeApp extends StatelessWidget {
-  const SnakeApp({super.key});
+  final GameRepositoryImpl repository;
+  const SnakeApp({super.key, required this.repository});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Snake Game',
       theme: ThemeData.dark(),
-      home: const SnakeGamePage(),
+      home: SnakeGamePage(repository: repository),
       debugShowCheckedModeBanner: false,
     );
   }
